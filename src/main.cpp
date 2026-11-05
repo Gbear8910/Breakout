@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cwchar>
 #include <initializer_list>
+#include <iostream>
 #include <numbers>
 #include <string>
 
@@ -24,7 +25,22 @@ struct SDLStats {
   TTF_Font *font;
   int height, width, logH, logW;
 };
-
+struct Block {
+  SDL_Texture *texture;
+  bool broken{false};
+  SDL_FRect blockSize{
+      .x = 0,
+      .y = 0,
+      .w = 32,
+      .h = 32,
+  };
+  SDL_FRect blockLocation{
+      .x = 0,
+      .y = 0,
+      .w = 32,
+      .h = 32,
+  };
+};
 bool initlize(SDLStats &stats);
 void Cleanup(SDLStats &stats);
 
@@ -51,6 +67,19 @@ int main(int argc, char **argv) {
   float ballMoveAmount = +100.0f;
   float ballMoveAngle = 0.5;
 
+  Block blocks[8][20];
+  const char *blockLocation[4] = {
+      "data/graphics/redBlock.png", "data/graphics/orangeBlock.png",
+      "data/graphics/yellowBlock.png", "data/graphics/greenBlock.png"};
+  for (int r = 0; r <= 8; r++) {
+    for (int c = 0; c <= 20; c++) {
+      blocks[r][c].texture =
+          IMG_LoadTexture(state.renderer, blockLocation[int(r / 2.0)]);
+      SDL_SetTextureScaleMode(blocks[r][c].texture, SDL_SCALEMODE_NEAREST);
+      blocks[r][c].blockLocation.x = c * 32;
+      blocks[r][c].blockLocation.y = r * 16;
+    }
+  }
   uint64_t nowTime;
   uint64_t prevTime;
   float deltaTime = 0;
@@ -104,7 +133,7 @@ int main(int argc, char **argv) {
       }
       if (keys[SDL_SCANCODE_W]) {
         if (!ballStart) {
-          // ballMoveAngle += ((std::rand() % 6) - 3.0f) / 100.0f;
+          ballMoveAngle += ((std::rand() % 6) - 3.0f) / 100.0f;
         }
         ballStart = true;
       }
@@ -123,14 +152,20 @@ int main(int argc, char **argv) {
         if (ballx < 0) {
           ballx = std::abs(ballx);
           ballMoveAngle = 1 - ballMoveAngle;
+          ballMoveAngle += ((std::rand() % 2) - 1.0f) / 100.0f;
+          ballMoveAngle = std::fmod(ballMoveAngle, 2);
         }
         if (ballx > (state.logW - ballSpriteSize)) {
           ballx = 2 * (state.logW - ballSpriteSize) - ballx;
           ballMoveAngle = 1 - ballMoveAngle;
+          ballMoveAngle += ((std::rand() % 2) - 1.0f) / 100.0f;
+          ballMoveAngle = std::fmod(ballMoveAngle, 2);
         }
         if (bally < 0) {
           bally = std::abs(bally);
           ballMoveAngle = ballMoveAngle * -1;
+          ballMoveAngle += ((std::rand() % 2) - 1.0f) / 100.0f;
+          ballMoveAngle = std::fmod(ballMoveAngle, 2);
         }
         if (bally > state.logH) {
           gameOver = true;
@@ -138,13 +173,34 @@ int main(int argc, char **argv) {
         }
         if (bally + ballSpriteSize >= paddley - spriteSize / 2 - 2 &&
             ballx + ballSpriteSize >= paddlex &&
-            ballx <= paddlex + spriteSize) {
-          ballMoveAngle = ballMoveAngle * -1;
+            ballx <= paddlex + spriteSize &&
+            bally <= paddley - spriteSize / 2 - 2) {
+          if (ballx + ballSpriteSize <= paddlex + 2) {
+            ballMoveAngle = ((ballMoveAngle + .25) * -1) - .25;
+          }
+          if (ballx >= paddlex + spriteSize - 2) {
+            ballMoveAngle = ((ballMoveAngle - .25) * -1) + .25;
+          } else {
+            ballMoveAngle = ballMoveAngle * -1;
+            ballMoveAngle += ((std::rand() % 2) - 1.0f) / 100.0f;
+          }
+          ballMoveAngle = std::fmod(ballMoveAngle, 2);
           bally =
               (paddley - spriteSize / 2 - 2) * 2 - (bally + 2 * ballSpriteSize);
         }
       } else {
         ballx = paddlex + spriteSize / 2 - ballRadius;
+      }
+      for (int r = 0; r <= 8; r++) {
+        for (int c = 0; c <= 20; c++) {
+          if (bally <= blocks[r][c].blockLocation.y + 18 &&
+              bally + ballSpriteSize >= blocks[r][c].blockLocation.y + 14) {
+            if (ballx + ballSpriteSize >= blocks[r][c].blockLocation.x &&
+                ballx <= blocks[r][c].blockLocation.x + spriteSize - 10) {
+              blocks[r][c].broken = true;
+            }
+          }
+        }
       }
 
       SDL_FRect paddleSize{.x = 0, .y = 0, .w = spriteSize, .h = spriteSize};
@@ -158,13 +214,22 @@ int main(int argc, char **argv) {
                          .h = ballSpriteSize};
       SDL_FRect ballLocation{
           .x = ballx, .y = bally, .w = ballSpriteSize, .h = ballSpriteSize};
+
       // render to screen
       SDL_SetRenderDrawColor(state.renderer, 0, 0, 0, 255);
       SDL_RenderClear(state.renderer);
 
       SDL_RenderTexture(state.renderer, paddle, &paddleSize, &paddleLocation);
       SDL_RenderTexture(state.renderer, ball, &ballSize, &ballLocation);
-
+      for (int r = 0; r <= 8; r++) {
+        for (int c = 0; c <= 20; c++) {
+          if (!blocks[r][c].broken) {
+            SDL_RenderTexture(state.renderer, blocks[r][c].texture,
+                              &blocks[r][c].blockSize,
+                              &blocks[r][c].blockLocation);
+          }
+        }
+      }
     } else {
       if (won) {
         SDL_SetRenderDrawColor(state.renderer, 50, 100, 75, 255);
@@ -182,13 +247,24 @@ int main(int argc, char **argv) {
         paddleHight = 4;
         ballx = paddlex + spriteSize / 2 - ballRadius;
         bally = state.logH - spriteSize - paddleHight / 2 - ballRadius;
-
+        for (int r = 0; r <= 8; r++) {
+          for (int c = 0; c <= 20; c++) {
+            blocks[r][c].broken = false;
+          }
+        }
         paddleMoveAmount = 75.0f;
         ballMoveAmount = +100.0f;
         ballMoveAngle = 0.5;
       }
     }
     SDL_RenderPresent(state.renderer);
+  }
+  for (int r = 0; r <= 8; r++) {
+    for (int c = 0; c <= 20; c++) {
+      if (!blocks[r][c].broken) {
+        SDL_DestroyTexture(blocks[r][c].texture);
+      }
+    }
   }
   SDL_DestroyTexture(paddle);
   SDL_DestroyTexture(ball);
